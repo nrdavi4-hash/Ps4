@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.net.Uri
+import com.example.core.pkg.CoverArtExtractor
 import com.example.core.pkg.PkgFolderScanner
 import com.example.core.pkg.PkgMetadata
 import com.example.core.pkg.PkgMetadataReader
@@ -18,7 +19,8 @@ import kotlinx.coroutines.withContext
 class PkgRepository(
     private val pkgDao: PkgDao,
     private val scanner: PkgFolderScanner,
-    private val metadataReader: PkgMetadataReader
+    private val metadataReader: PkgMetadataReader,
+    private val coverArtExtractor: CoverArtExtractor
 ) {
     val packagesFlow: Flow<List<PkgMetadata>> = pkgDao.observeAll().map { list ->
         list.map { it.toModel() }
@@ -43,6 +45,16 @@ class PkgRepository(
 
     suspend fun readStandaloneSfo(uri: Uri): List<SfoEntry> = withContext(Dispatchers.IO) {
         metadataReader.readStandaloneSfo(uri)
+    }
+
+    suspend fun updateCoverFromUri(uriString: String, imageUri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val cached = coverArtExtractor.cacheCoverFromUri(
+            uri = imageUri,
+            cacheKey = uriString,
+            sourceLabel = "Galeria (Manual)"
+        ) ?: return@withContext false
+        pkgDao.updateCoverArt(uriString, cached.localPath, cached.sourceLabel)
+        true
     }
 
     suspend fun removePackage(uriString: String) {

@@ -5,7 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [PkgEntity::class], version = 1, exportSchema = false)
+@Database(entities = [PkgEntity::class], version = 2, exportSchema = false)
 abstract class PkgDatabase : RoomDatabase() {
     abstract fun pkgDao(): PkgDao
 

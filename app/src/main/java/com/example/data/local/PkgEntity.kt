@@ -31,7 +31,9 @@ data class PkgEntity(
     val contentFlagsHex: String,
     val headerHexDump: String,
     val sfoSerialized: String,
-    val parseNotes: String
+    val parseNotes: String,
+    val coverArtPath: String? = null,
+    val coverSource: String = ""
 )
 
 fun PkgMetadata.toEntity(): PkgEntity = PkgEntity(
@@ -58,7 +60,9 @@ fun PkgMetadata.toEntity(): PkgEntity = PkgEntity(
     contentFlagsHex = contentFlagsHex,
     headerHexDump = headerHexDump,
     sfoSerialized = sfoEntries.joinToString("\n") { "${it.key}\t${it.format}\t${it.value}" },
-    parseNotes = parseNotes
+    parseNotes = parseNotes,
+    coverArtPath = coverArtPath,
+    coverSource = coverSource
 )
 
 fun PkgEntity.toModel(): PkgMetadata {
@@ -95,6 +99,8 @@ fun PkgEntity.toModel(): PkgMetadata {
         contentFlagsHex = contentFlagsHex,
         headerHexDump = headerHexDump,
         sfoEntries = parsedSfo,
-        parseNotes = parseNotes
+        parseNotes = parseNotes,
+        coverArtPath = coverArtPath,
+        coverSource = coverSource
     )
 }

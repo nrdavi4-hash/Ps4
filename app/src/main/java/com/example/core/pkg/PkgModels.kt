@@ -48,7 +48,9 @@ data class PkgMetadata(
     val contentFlagsHex: String,
     val headerHexDump: String,
     val sfoEntries: List<SfoEntry>,
-    val parseNotes: String
+    val parseNotes: String,
+    val coverArtPath: String? = null,
+    val coverSource: String = ""
 )
 
 data class ScanProgress(

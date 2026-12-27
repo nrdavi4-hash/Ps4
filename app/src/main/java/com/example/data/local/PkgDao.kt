@@ -20,6 +20,9 @@ interface PkgDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: PkgEntity)
 
+    @Query("UPDATE pkg_packages SET coverArtPath = :coverPath, coverSource = :source WHERE uriString = :uriString")
+    suspend fun updateCoverArt(uriString: String, coverPath: String?, source: String)
+
     @Query("DELETE FROM pkg_packages WHERE uriString = :uriString")
     suspend fun deleteByUri(uriString: String)
 

@@ -217,4 +217,24 @@ class BinaryExecutionBridge(
             summary = summary
         ).also { _lastReport.value = it }
     }
+
+    fun attachVideoSurface(surface: Surface): String {
+        val result = graphicsTranslator.attachSurface(surface)
+        val msg = result.getOrElse { it.localizedMessage ?: "Falha ao anexar Surface." }
+        appendLog("SURFACE", msg, if (result.isSuccess) BridgeLogLevel.SUCCESS else BridgeLogLevel.ERROR)
+        return msg
+    }
+
+    fun detachVideoSurface() {
+        graphicsTranslator.detachSurface()
+        appendLog("SURFACE", "Surface de vídeo desanexada.", BridgeLogLevel.INFO)
+    }
+
+    fun dispatchButtonInput(buttonId: String, pressed: Boolean) {
+        NativeBridgeBindings.inputButtonEventSafe(buttonId, pressed)
+    }
+
+    fun dispatchAnalogInput(stickId: String, x: Float, y: Float) {
+        NativeBridgeBindings.inputAnalogEventSafe(stickId, x, y)
+    }
 }

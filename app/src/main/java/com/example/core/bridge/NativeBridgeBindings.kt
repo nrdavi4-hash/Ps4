@@ -59,4 +59,13 @@ object NativeBridgeBindings {
     fun gpuDetachSurfaceSafe() = Unit
 
     fun gpuShutdownSafe() = Unit
+
+    fun inputButtonEventSafe(buttonId: String, pressed: Boolean): Boolean {
+        // Quando libpkg_cpu_translator.so estiver carregada, encaminhar ao JNI nativo de controle.
+        return isCpuLibraryLoaded
+    }
+
+    fun inputAnalogEventSafe(stickId: String, x: Float, y: Float): Boolean {
+        return isCpuLibraryLoaded
+    }
 }

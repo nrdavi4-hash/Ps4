@@ -28,6 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.PlayArrow
+import java.io.File
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FolderOpen
@@ -108,6 +110,7 @@ fun LibraryScreen(
     onClearStandaloneSfo: () -> Unit,
     onRescanLastFolder: () -> Unit,
     onPackageClick: (PkgMetadata) -> Unit,
+    onPlayPackage: (PkgMetadata) -> Unit,
     onClearLibrary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -335,7 +338,8 @@ fun LibraryScreen(
             items(packages, key = { it.uriString }) { pkg ->
                 PackageListItemCard(
                     pkg = pkg,
-                    onClick = { onPackageClick(pkg) }
+                    onClick = { onPackageClick(pkg) },
+                    onPlayClick = { onPlayPackage(pkg) }
                 )
             }
         }
@@ -511,13 +515,15 @@ private fun MiniMetricTile(
 @Composable
 private fun PackageListItemCard(
     pkg: PkgMetadata,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onPlayClick: () -> Unit
 ) {
     val badgeColor = when (pkg.format) {
         PkgFormat.PS4_CNT -> CobaltPrimary
         PkgFormat.PS3_PKG -> CyanSecondary
         PkgFormat.UNKNOWN -> AmberWarning
     }
+    val coverFile = pkg.coverArtPath?.let { File(it) }?.takeIf { it.exists() }
 
     Surface(
         modifier = Modifier
@@ -531,22 +537,31 @@ private fun PackageListItemCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(64.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(badgeColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Memory,
-                    contentDescription = pkg.format.label,
-                    tint = badgeColor,
-                    modifier = Modifier.size(26.dp)
-                )
+                if (coverFile != null) {
+                    AsyncImage(
+                        model = coverFile,
+                        contentDescription = "Capa de ${pkg.displayTitle}",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Memory,
+                        contentDescription = pkg.format.label,
+                        tint = badgeColor,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(12.dp))
@@ -588,17 +603,23 @@ private fun PackageListItemCard(
                 ) {
                     StatusPill(label = pkg.format.label, accentColor = badgeColor, showDot = false)
                     StatusPill(
-                        label = if (pkg.isValidHeader) "Header OK" else "Verificar",
-                        accentColor = if (pkg.isValidHeader) EmeraldSuccess else AmberWarning
+                        label = if (coverFile != null) "Capa OK" else if (pkg.isValidHeader) "Header OK" else "Verificar",
+                        accentColor = if (coverFile != null || pkg.isValidHeader) EmeraldSuccess else AmberWarning
                     )
                 }
             }
 
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Abrir detalhes",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            IconButton(
+                onClick = onPlayClick,
+                modifier = Modifier.testTag("play_item_${pkg.titleId}")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Jogar ${pkg.displayTitle}",
+                    tint = CobaltPrimary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 }

@@ -13,7 +13,10 @@ import java.nio.charset.StandardCharsets
  * Lê apenas os blocos iniciais via ContentResolver (sem carregar GBs em RAM)
  * e tenta extrair uma tabela PARAM.SFO embutida caso esteja não-criptografada.
  */
-class PkgMetadataReader(private val context: Context) {
+class PkgMetadataReader(
+    private val context: Context,
+    private val coverArtExtractor: CoverArtExtractor = CoverArtExtractor(context)
+) {
 
     companion object {
         private const val HEADER_SAMPLE_BYTES = 16 * 1024 // 16 KB iniciais para cabeçalho e busca rápida de SFO
@@ -120,8 +123,9 @@ class PkgMetadataReader(private val context: Context) {
         }
 
         val sfoMap = sfoEntries.associate { it.key to it.value }
+        val embeddedCover = coverArtExtractor.extractEmbeddedPng(uri, uri.toString())
 
-        return when (format) {
+        val parsed = when (format) {
             PkgFormat.PS4_CNT -> parsePs4Cnt(
                 uri, fileName, folderPath, fileSize, lastModified,
                 header, magicHex, hexDump, sfoEntries, sfoMap
@@ -164,6 +168,15 @@ class PkgMetadataReader(private val context: Context) {
                     }
                 )
             }
+        }
+
+        return if (embeddedCover != null) {
+            parsed.copy(
+                coverArtPath = embeddedCover.localPath,
+                coverSource = embeddedCover.sourceLabel
+            )
+        } else {
+            parsed
         }
     }
 

@@ -16,6 +16,7 @@ import com.example.core.input.ControllerProfile
 import com.example.core.input.InputMappingConfig
 import com.example.core.input.keyCodeToReadableName
 import com.example.core.pkg.PkgFormat
+import android.view.Surface
 import com.example.core.pkg.PkgMetadata
 import com.example.core.pkg.ScanEvent
 import com.example.core.pkg.ScanProgress
@@ -127,6 +128,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _standaloneSfoEntries = MutableStateFlow<List<SfoEntry>>(emptyList())
     val standaloneSfoEntries: StateFlow<List<SfoEntry>> = _standaloneSfoEntries.asStateFlow()
+
+    private val _isGameSessionActive = MutableStateFlow(false)
+    val isGameSessionActive: StateFlow<Boolean> = _isGameSessionActive.asStateFlow()
+
+    private val _pressedGameButtons = MutableStateFlow<Set<ConsoleButton>>(emptySet())
+    val pressedGameButtons: StateFlow<Set<ConsoleButton>> = _pressedGameButtons.asStateFlow()
+
+    private val _lastGameInputLabel = MutableStateFlow("Nenhuma entrada recebida ainda")
+    val lastGameInputLabel: StateFlow<String> = _lastGameInputLabel.asStateFlow()
+
+    private val _videoSurfaceStatus = MutableStateFlow("Aguardando anexação da Surface…")
+    val videoSurfaceStatus: StateFlow<String> = _videoSurfaceStatus.asStateFlow()
 
     val bridgeModules: StateFlow<List<BridgeModuleStatus>> = combine(
         inputConfig,
@@ -262,6 +275,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun updateCoverArt(uriString: String, imageUri: Uri) {
+        viewModelScope.launch {
+            val ok = pkgRepo.updateCoverFromUri(uriString, imageUri)
+            _statusMessage.value = if (ok) {
+                "Capa do jogo atualizada."
+            } else {
+                "Imagem inválida ou muito pequena (mínimo 64x64 px)."
+            }
+            if (ok) {
+                bridge.appendLog("COVER", "Capa manual aplicada via Photo Picker.", BridgeLogLevel.SUCCESS)
+            }
+        }
+    }
+
+    // ---- Sessão de Jogo / Ponte de Vídeo & Input ----
+
+    fun startGameSession(pkg: PkgMetadata) {
+        _selectedPackageUri.value = pkg.uriString
+        _isGameSessionActive.value = true
+        _pressedGameButtons.value = emptySet()
+        _lastGameInputLabel.value = "Aguardando comando…"
+        viewModelScope.launch {
+            bridge.prepareExecution(pkg, inputConfig.value)
+            refreshSaveData()
+        }
+    }
+
+    fun endGameSession() {
+        _isGameSessionActive.value = false
+        _pressedGameButtons.value = emptySet()
+        bridge.detachVideoSurface()
+    }
+
+    fun onVideoSurfaceCreated(surface: Surface) {
+        val status = bridge.attachVideoSurface(surface)
+        _videoSurfaceStatus.value = status
+    }
+
+    fun onVideoSurfaceDestroyed() {
+        bridge.detachVideoSurface()
+        _videoSurfaceStatus.value = "Surface desanexada"
+    }
+
+    fun onVirtualButtonChanged(button: ConsoleButton, pressed: Boolean) {
+        _pressedGameButtons.value = if (pressed) {
+            _pressedGameButtons.value + button
+        } else {
+            _pressedGameButtons.value - button
+        }
+        _lastGameInputLabel.value = "${button.shortSymbol} ${button.label} (${if (pressed) "ON" else "OFF"})"
+        bridge.dispatchButtonInput(button.id, pressed)
+    }
+
+    fun onVirtualAnalogChanged(stickId: String, x: Float, y: Float) {
+        if (x != 0f || y != 0f) {
+            _lastGameInputLabel.value = String.format("Analógico %s: X=%.2f Y=%.2f", stickId, x, y)
+        }
+        bridge.dispatchAnalogInput(stickId, x, y)
+    }
+
     // ---- Mapeamento de Controles ----
 
     fun startKeyCapture(button: ConsoleButton) {
@@ -274,21 +347,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun handleHardwareKeyEvent(keyEvent: KeyEvent): Boolean {
-        val target = _capturingButton.value ?: return false
-        if (keyEvent.action != KeyEvent.ACTION_DOWN) return false
-        val keyCode = keyEvent.keyCode
-        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_UNKNOWN) {
-            return false
+        val target = _capturingButton.value
+        if (target != null) {
+            if (keyEvent.action != KeyEvent.ACTION_DOWN) return false
+            val keyCode = keyEvent.keyCode
+            if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_UNKNOWN) {
+                return false
+            }
+            val readable = keyCodeToReadableName(keyCode)
+            _lastCapturedKeyEvent.value = readable
+            _capturingButton.value = null
+            viewModelScope.launch {
+                inputRepo.updateBinding(target, keyCode)
+                bridge.appendLog("INPUT", "Botão ${target.label} mapeado para '$readable' ($keyCode).", BridgeLogLevel.SUCCESS)
+                _statusMessage.value = "${target.label} → $readable"
+            }
+            return true
         }
-        val readable = keyCodeToReadableName(keyCode)
-        _lastCapturedKeyEvent.value = readable
-        _capturingButton.value = null
-        viewModelScope.launch {
-            inputRepo.updateBinding(target, keyCode)
-            bridge.appendLog("INPUT", "Botão ${target.label} mapeado para '$readable' ($keyCode).", BridgeLogLevel.SUCCESS)
-            _statusMessage.value = "${target.label} → $readable"
+
+        // Durante a sessão de jogo, encaminha eventos de controles Bluetooth/USB mapeados
+        if (_isGameSessionActive.value) {
+            val mappedButton = inputConfig.value.bindings.entries
+                .firstOrNull { it.value == keyEvent.keyCode }?.key ?: return false
+            val pressed = when (keyEvent.action) {
+                KeyEvent.ACTION_DOWN -> true
+                KeyEvent.ACTION_UP -> false
+                else -> return false
+            }
+            onVirtualButtonChanged(mappedButton, pressed)
+            return true
         }
-        return true
+
+        return false
     }
 
     fun assignKeyManually(button: ConsoleButton, keyCode: Int) {

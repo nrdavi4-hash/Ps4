@@ -1,12 +1,19 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +27,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import java.io.File
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.Description
@@ -62,13 +74,24 @@ fun PackageDetailScreen(
     pkg: PkgMetadata,
     isLaunching: Boolean,
     onBack: () -> Unit,
+    onPlayGame: (PkgMetadata) -> Unit,
     onLaunchBridge: (PkgMetadata) -> Unit,
+    onUpdateCoverArt: (String, Uri) -> Unit,
     onCreateSaveSlot: (String) -> Unit,
     onDeleteFromLibrary: (String) -> Unit,
     onOpenBridgeLogs: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
+
+    val coverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onUpdateCoverArt(pkg.uriString, uri)
+        }
+    }
+    val coverFile = pkg.coverArtPath?.let { File(it) }?.takeIf { it.exists() }
 
     val accent = when (pkg.format) {
         PkgFormat.PS4_CNT -> CobaltPrimary
@@ -132,7 +155,81 @@ fun PackageDetailScreen(
             }
         }
 
-        // Card de ação principal: Ponte de Execução
+        // Card da capa reconhecida + seletor via Photo Picker
+        item(key = "cover_card") {
+            ConsoleCard(borderColor = accent.copy(alpha = 0.55f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (coverFile != null) {
+                            AsyncImage(
+                                model = coverFile,
+                                contentDescription = "Capa de ${pkg.displayTitle}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Memory,
+                                contentDescription = "Sem capa detectada",
+                                tint = accent,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StatusPill(
+                            label = if (coverFile != null) pkg.coverSource.ifBlank { "Capa reconhecida" } else "Sem capa detectada",
+                            accentColor = if (coverFile != null) EmeraldSuccess else AmberWarning
+                        )
+                        Text(
+                            text = if (coverFile != null) {
+                                "Capa carregada automaticamente ou definida manualmente."
+                            } else {
+                                "Nenhuma ICON0.PNG ou capa foi encontrada no .pkg ou na pasta. Você pode escolher uma manualmente."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                coverPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, BorderStrong),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("pick_cover_art_button")
+                        ) {
+                            Icon(
+                                Icons.Outlined.AddPhotoAlternate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (coverFile != null) "Trocar capa" else "Escolher capa")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Card de ação principal: Jogar / Ponte de Execução
         item(key = "launch_card") {
             ConsoleCard(borderColor = accent.copy(alpha = 0.55f)) {
                 Row(
@@ -159,27 +256,41 @@ fun PackageDetailScreen(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
-                    onClick = { onLaunchBridge(pkg) },
-                    enabled = !isLaunching,
+                    onClick = { onPlayGame(pkg) },
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = CobaltPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 50.dp)
+                        .heightIn(min = 52.dp)
+                        .testTag("play_game_button")
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Jogar (Abrir Tela de Execução)")
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { onLaunchBridge(pkg) },
+                    enabled = !isLaunching,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, CyanSecondary.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                         .testTag("prepare_bridge_launch_button")
                 ) {
                     if (isLaunching) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            color = Color.White,
+                            color = CyanBright,
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Executando pré-voo da ponte…")
                     } else {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Icon(Icons.Outlined.Memory, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Preparar Ponte & Validar Execução")
+                        Text("Validar Pré-voo da Ponte")
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
