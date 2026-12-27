@@ -28,6 +28,9 @@ class InputMappingRepository(private val context: Context) {
         val TRIGGER_THRESHOLD = floatPreferencesKey("trigger_threshold")
         val VIBRATION_ENABLED = booleanPreferencesKey("vibration_enabled")
         val TOUCH_OVERLAY_ENABLED = booleanPreferencesKey("touch_overlay_enabled")
+        val TOUCH_STYLE = stringPreferencesKey("touch_overlay_style")
+        val TOUCH_OPACITY = floatPreferencesKey("touch_overlay_opacity")
+        val TOUCH_SCALE = floatPreferencesKey("touch_overlay_scale")
         val LAST_PKG_FOLDER_URI = stringPreferencesKey("last_pkg_folder_uri")
         val EXTERNAL_SAVEDATA_URI = stringPreferencesKey("external_savedata_uri")
 
@@ -46,7 +49,10 @@ class InputMappingRepository(private val context: Context) {
             rightStickDeadzone = (prefs[Keys.RIGHT_DEADZONE] ?: 0.12f).coerceIn(0.0f, 0.45f),
             triggerThreshold = (prefs[Keys.TRIGGER_THRESHOLD] ?: 0.15f).coerceIn(0.05f, 0.6f),
             vibrationEnabled = prefs[Keys.VIBRATION_ENABLED] ?: true,
-            touchOverlayEnabled = prefs[Keys.TOUCH_OVERLAY_ENABLED] ?: true
+            touchOverlayEnabled = prefs[Keys.TOUCH_OVERLAY_ENABLED] ?: true,
+            touchStyle = TouchOverlayStyle.fromId(prefs[Keys.TOUCH_STYLE] ?: TouchOverlayStyle.DUALSENSE_GLASS.id),
+            touchOpacity = (prefs[Keys.TOUCH_OPACITY] ?: 0.82f).coerceIn(0.30f, 1.0f),
+            touchScale = (prefs[Keys.TOUCH_SCALE] ?: 1.0f).coerceIn(0.80f, 1.25f)
         )
     }
 
@@ -124,11 +130,25 @@ class InputMappingRepository(private val context: Context) {
         context.pkgBridgeDataStore.edit { prefs -> prefs[Keys.TOUCH_OVERLAY_ENABLED] = enabled }
     }
 
+    suspend fun setTouchStyle(style: TouchOverlayStyle) {
+        context.pkgBridgeDataStore.edit { prefs -> prefs[Keys.TOUCH_STYLE] = style.id }
+    }
+
+    suspend fun updateTouchAppearance(opacity: Float, scale: Float) {
+        context.pkgBridgeDataStore.edit { prefs ->
+            prefs[Keys.TOUCH_OPACITY] = opacity.coerceIn(0.30f, 1.0f)
+            prefs[Keys.TOUCH_SCALE] = scale.coerceIn(0.80f, 1.25f)
+        }
+    }
+
     suspend fun resetDefaults() {
         applyProfile(ControllerProfile.DEFAULT)
         context.pkgBridgeDataStore.edit { prefs ->
             prefs[Keys.VIBRATION_ENABLED] = true
             prefs[Keys.TOUCH_OVERLAY_ENABLED] = true
+            prefs[Keys.TOUCH_STYLE] = TouchOverlayStyle.DUALSENSE_GLASS.id
+            prefs[Keys.TOUCH_OPACITY] = 0.82f
+            prefs[Keys.TOUCH_SCALE] = 1.0f
         }
     }
 }

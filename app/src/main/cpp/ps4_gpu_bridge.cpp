@@ -12,8 +12,9 @@ namespace {
 std::mutex gGpuMutex;
 ANativeWindow* gWindow = nullptr;
 std::string gShaderCacheDir;
+uint32_t gVulkanApiVersion = 0;
 bool gGpuInitialized = false;
-std::string gLastGpuStatus = "GPU bridge não inicializada";
+std::string gLastGpuStatus = "GPU v2.7 não inicializada";
 
 std::string JStringToStd(JNIEnv* env, jstring str) {
     if (!str) return "";
@@ -23,18 +24,26 @@ std::string JStringToStd(JNIEnv* env, jstring str) {
     return out;
 }
 
+uint32_t ProbeVulkanApiVersion() {
+    uint32_t apiVersion = VK_API_VERSION_1_0;
+    auto enumerateFn = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+        vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion")
+    );
+    if (enumerateFn) {
+        enumerateFn(&apiVersion);
+    }
+    return apiVersion;
+}
+
 } // namespace
 
 /**
- * Fluxo C++ Gráfico PS4 (GNM -> Vulkan 1.3):
+ * Fluxo C++ Gráfico PS4 v2.7 (GNM -> Vulkan 1.3):
  *
- * 1. nativeGpuInit: configura diretório de cache de shaders SPIR-V.
- * 2. nativeGpuAttachSurface: converte Surface Android em ANativeWindow*.
- * 3. PONTO DE ACOPLAMENTO: aqui você cria:
- *    - VkInstance + VkAndroidSurfaceKHR + VkDevice (Vulkan 1.3)
- *    - Swapchain com dimensões reais da ANativeWindow
- *    - Tradutor de command buffers GNM -> VkCommandBuffer
- *    - Compilador de shaders GCN -> SPIR-V salvo em gShaderCacheDir
+ * - Detecta a versão real do driver Vulkan disponível no dispositivo Android.
+ * - Converte Surface Android em ANativeWindow* com dimensões exatas.
+ * - PONTO DE ACOPLAMENTO REAL: acoplar VkInstance + VkAndroidSurfaceKHR +
+ *   Swapchain + tradutor de command buffers GNM -> VkCommandBuffer + shaders GCN->SPIR-V.
  */
 
 extern "C" JNIEXPORT jint JNICALL
@@ -44,10 +53,16 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeGpuInit(
         jstring shaderCachePath) {
     std::lock_guard<std::mutex> lock(gGpuMutex);
     gShaderCacheDir = JStringToStd(env, shaderCachePath);
+    gVulkanApiVersion = ProbeVulkanApiVersion();
     gGpuInitialized = true;
 
+    const uint32_t major = VK_VERSION_MAJOR(gVulkanApiVersion);
+    const uint32_t minor = VK_VERSION_MINOR(gVulkanApiVersion);
+
     std::ostringstream oss;
-    oss << "PS4 GNM->Vulkan bridge pronta (SPIR-V cache=" << gShaderCacheDir << ")";
+    oss << "PS4 GPU v" << ps4::kBridgeVersion
+        << " pronta | Vulkan " << major << "." << minor
+        << " | SPIR-V cache=" << gShaderCacheDir;
     gLastGpuStatus = oss.str();
     LOGI("%s", gLastGpuStatus.c_str());
     return 0;
@@ -80,8 +95,8 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeGpuAttachSurface(
     const int32_t height = ANativeWindow_getHeight(gWindow);
 
     std::ostringstream oss;
-    oss << "ANativeWindow vinculada (" << width << "x" << height
-        << ") — pronta para VkAndroidSurfaceKHR e pipeline GNM->Vulkan 1.3.";
+    oss << "ANativeWindow v2.7 ativa (" << width << "x" << height
+        << ") — pronta para VkAndroidSurfaceKHR e pipeline GNM->Vulkan.";
     gLastGpuStatus = oss.str();
     LOGI("%s", gLastGpuStatus.c_str());
     return env->NewStringUTF(gLastGpuStatus.c_str());
@@ -118,6 +133,6 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeGpuShutdown(
         gWindow = nullptr;
     }
     gGpuInitialized = false;
-    gLastGpuStatus = "PS4 GPU bridge finalizada";
+    gLastGpuStatus = "PS4 GPU v2.7 finalizada";
     LOGI("%s", gLastGpuStatus.c_str());
 }

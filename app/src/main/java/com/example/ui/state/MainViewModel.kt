@@ -14,6 +14,7 @@ import com.example.core.bridge.BridgeModuleStatus
 import com.example.core.input.ConsoleButton
 import com.example.core.input.ControllerProfile
 import com.example.core.input.InputMappingConfig
+import com.example.core.input.TouchOverlayStyle
 import com.example.core.input.keyCodeToReadableName
 import com.example.core.pkg.PkgFormat
 import android.view.Surface
@@ -410,6 +411,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setTouchOverlayEnabled(enabled: Boolean) {
         viewModelScope.launch {
             inputRepo.setTouchOverlayEnabled(enabled)
+        }
+    }
+
+    fun setTouchStyle(style: TouchOverlayStyle) {
+        viewModelScope.launch {
+            inputRepo.setTouchStyle(style)
+            bridge.appendLog("TOUCH", "Layout touch alterado para '${style.displayName}'.", BridgeLogLevel.INFO)
+        }
+    }
+
+    fun updateTouchAppearance(opacity: Float, scale: Float) {
+        viewModelScope.launch {
+            inputRepo.updateTouchAppearance(opacity, scale)
         }
     }
 

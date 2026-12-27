@@ -316,6 +316,7 @@ fun PkgBridgeApp(viewModel: MainViewModel) {
                                 onToggleTouchOverlay = {
                                     viewModel.setTouchOverlayEnabled(!inputConfig.touchOverlayEnabled)
                                 },
+                                onChangeTouchStyle = viewModel::setTouchStyle,
                                 onOpenLogs = {
                                     viewModel.endGameSession()
                                     navController.navigate(AppRoutes.BRIDGE) {
@@ -343,6 +344,8 @@ fun PkgBridgeApp(viewModel: MainViewModel) {
                             onUpdateDeadzones = viewModel::updateDeadzones,
                             onVibrationChange = viewModel::setVibrationEnabled,
                             onTouchOverlayChange = viewModel::setTouchOverlayEnabled,
+                            onTouchStyleChange = viewModel::setTouchStyle,
+                            onTouchAppearanceChange = viewModel::updateTouchAppearance,
                             onResetDefaults = viewModel::resetControllerDefaults
                         )
                     }

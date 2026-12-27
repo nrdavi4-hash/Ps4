@@ -13,8 +13,9 @@ bool gCpuInitialized = false;
 uint64_t gGuestMemBase = 0x10000000ULL;
 ps4::Ps4PkgHeaderInfo gActivePkg{};
 ps4::DualShock4State gPadState{};
+std::vector<ps4::Ps4PkgEntry> gPkgEntries;
 std::string gSaveDataPath;
-std::string gLastStatus = "Não inicializado";
+std::string gLastStatus = "v2.7 não inicializado";
 
 std::string JStringToStd(JNIEnv* env, jstring str) {
     if (!str) return "";
@@ -27,16 +28,14 @@ std::string JStringToStd(JNIEnv* env, jstring str) {
 } // namespace
 
 /**
- * Fluxo C++ PS4 (Orbis x86_64 -> ARM64):
+ * Fluxo C++ PS4 v2.7 (Orbis x86_64 -> ARM64):
  *
- * 1. nativeCpuInit: inicializa base de memória guest e monta diretório Save Data.
- * 2. nativeCpuParsePkgFd: recebe o FD real do ContentResolver (Android), valida
- *    assinatura 7F 43 4E 54 e prepara a tabela de entradas PKG para o loader ELF/SELF.
- * 3. PONTO DE ACOPLAMENTO: aqui você conecta:
- *    - Descriptografia/extração de eboot.bin (SELF/ELF PS4)
- *    - Recompilador dinâmico x86_64 -> ARM64 (ex.: Dynarmic/FEX/custom JIT)
- *    - Dispatcher de syscalls Orbis (sceKernel*, scePadReadState, sceSaveData*)
- * 4. nativeCpuDispatchButton / Analog: atualiza DualShock 4 atomicamente.
+ * - Lê cabeçalho CNT (7F 43 4E 54) via POSIX pread(fd)
+ * - Percorre a tabela real de entradas PKG em entryTableOffset (0x18)
+ * - Localiza PARAM.SFO (0x1000) e ICON0.PNG (0x1200)
+ * - Mantém DualShock 4 thread-safe incluindo Touchpad (kTouchpad)
+ * - PONTO DE ACOPLAMENTO REAL: conectar um recompilador x86_64->ARM64 + loader
+ *   SELF/eboot.bin + syscalls Orbis (sceKernel*, scePadReadState, sceSaveData*).
  */
 
 extern "C" JNIEXPORT jint JNICALL
@@ -48,11 +47,12 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeCpuInit(
     std::lock_guard<std::mutex> lock(gCpuMutex);
     gGuestMemBase = static_cast<uint64_t>(memBaseAddress);
     gSaveDataPath = JStringToStd(env, saveDataDir);
+    gPkgEntries.clear();
     gCpuInitialized = true;
 
     std::ostringstream oss;
-    oss << "Orbis CPU bridge pronta (base=0x" << std::hex << gGuestMemBase
-        << ", savedata=" << gSaveDataPath << ")";
+    oss << "PS4 CPU v" << ps4::kBridgeVersion << " pronta (base=0x"
+        << std::hex << gGuestMemBase << ", savedata=" << gSaveDataPath << ")";
     gLastStatus = oss.str();
     LOGI("%s", gLastStatus.c_str());
     return 0;
@@ -72,7 +72,6 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeCpuParsePkgFd(
         return env->NewStringUTF(gLastStatus.c_str());
     }
 
-    // Duplica o descritor para não fechar o FD controlado pelo Kotlin/ParcelFileDescriptor
     const int dupFd = dup(fd);
     if (dupFd < 0) {
         gLastStatus = "Falha ao duplicar descritor de arquivo .pkg";
@@ -82,9 +81,8 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeCpuParsePkgFd(
 
     uint8_t header[0x100] = {0};
     const ssize_t readBytes = pread(dupFd, header, sizeof(header), 0);
-    close(dupFd);
-
     if (readBytes < 0x80) {
+        close(dupFd);
         gLastStatus = "Leitura insuficiente do cabeçalho PS4 PKG";
         LOGE("%s", gLastStatus.c_str());
         return env->NewStringUTF(gLastStatus.c_str());
@@ -103,6 +101,37 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeCpuParsePkgFd(
     std::memcpy(info.contentId, header + 0x40, 36);
     info.contentId[36] = '\0';
 
+    gPkgEntries.clear();
+
+    if (info.validMagic && info.entryCount > 0 && info.entryCount <= 4096) {
+        const size_t tableSize = static_cast<size_t>(info.entryCount) * 32u;
+        std::vector<uint8_t> tableBuf(tableSize);
+        const ssize_t tableRead = pread(
+            dupFd,
+            tableBuf.data(),
+            tableBuf.size(),
+            static_cast<off_t>(info.entryTableOffset)
+        );
+        if (tableRead >= 32) {
+            const size_t entriesAvailable = static_cast<size_t>(tableRead) / 32u;
+            gPkgEntries.reserve(entriesAvailable);
+            for (size_t i = 0; i < entriesAvailable; ++i) {
+                const uint8_t* row = tableBuf.data() + i * 32u;
+                ps4::Ps4PkgEntry entry{};
+                entry.id = ps4::ReadBe32(row + 0x00);
+                entry.filenameOffset = ps4::ReadBe32(row + 0x04);
+                entry.flags1 = ps4::ReadBe32(row + 0x08);
+                entry.flags2 = ps4::ReadBe32(row + 0x0C);
+                entry.dataOffset = ps4::ReadBe32(row + 0x10);
+                entry.dataSize = ps4::ReadBe32(row + 0x14);
+                if (entry.id == ps4::kEntryIdParamSfo) info.hasParamSfoEntry = true;
+                if (entry.id == ps4::kEntryIdIcon0Png) info.hasIcon0Entry = true;
+                gPkgEntries.push_back(entry);
+            }
+        }
+    }
+
+    close(dupFd);
     gActivePkg = info;
 
     std::ostringstream oss;
@@ -115,11 +144,12 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeCpuParsePkgFd(
     }
 
     const std::string offsetHint = JStringToStd(env, entryOffsetHex);
-    oss << "PS4 CNT validado nativamente | ContentID=" << info.contentId
-        << " | entries=" << info.entryCount
-        << " | table=0x" << std::hex << info.entryTableOffset
-        << " | hint=" << offsetHint
-        << " | Pronto para acoplar loader SELF/eboot.bin e JIT x86_64->ARM64.";
+    oss << "PS4 CNT v2.7 lido | ContentID=" << info.contentId
+        << " | entries=" << gPkgEntries.size() << "/" << info.entryCount
+        << " | PARAM.SFO=" << (info.hasParamSfoEntry ? "OK" : "N/A")
+        << " | ICON0=" << (info.hasIcon0Entry ? "OK" : "N/A")
+        << " | offsetHint=" << offsetHint
+        << " | Aguardando módulo recompilador x86_64->ARM64 e decriptador SELF/eboot.bin.";
     gLastStatus = oss.str();
     LOGI("%s", gLastStatus.c_str());
     return env->NewStringUTF(gLastStatus.c_str());
@@ -174,7 +204,8 @@ Java_com_example_core_bridge_NativeBridgeBindings_nativeCpuShutdown(
     std::lock_guard<std::mutex> lock(gCpuMutex);
     gCpuInitialized = false;
     gActivePkg = {};
+    gPkgEntries.clear();
     gPadState.buttonsMask.store(0, std::memory_order_relaxed);
-    gLastStatus = "Orbis CPU bridge finalizada";
+    gLastStatus = "PS4 CPU v2.7 finalizada";
     LOGI("%s", gLastStatus.c_str());
 }

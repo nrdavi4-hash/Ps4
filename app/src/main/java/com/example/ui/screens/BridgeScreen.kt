@@ -89,7 +89,7 @@ fun BridgeScreen(
                         style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White
                     )
-                    StatusPill(label = "ORBIS • NDK", accentColor = CobaltPrimaryBright, showDot = false)
+                    StatusPill(label = "v2.7 • NDK", accentColor = CobaltPrimaryBright, showDot = false)
                 }
                 Text(
                     text = "Fluxo nativo exclusivo para PS4 CNT (x86_64 → ARM64 / GNM → Vulkan 1.3)",

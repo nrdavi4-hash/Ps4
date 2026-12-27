@@ -183,7 +183,7 @@ fun LibraryScreen(
                             color = Color.White
                         )
                         StatusPill(
-                            label = "PS4 ONLY",
+                            label = "PS4 v2.7",
                             accentColor = CobaltPrimaryBright,
                             showDot = false
                         )

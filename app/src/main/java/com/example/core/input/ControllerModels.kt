@@ -28,6 +28,7 @@ enum class ConsoleButton(
 
     OPTIONS("options", "Options / Start", "OPT", ButtonGroup.SYSTEM, KeyEvent.KEYCODE_BUTTON_START),
     SHARE("share", "Share / Create", "SHR", ButtonGroup.SYSTEM, KeyEvent.KEYCODE_BUTTON_SELECT),
+    TOUCHPAD("touchpad", "Touchpad DualSense", "PAD", ButtonGroup.SYSTEM, KeyEvent.KEYCODE_BUTTON_C),
     PS("ps", "Botão PS / Home", "PS", ButtonGroup.SYSTEM, KeyEvent.KEYCODE_BUTTON_MODE);
 
     companion object {
@@ -53,6 +54,16 @@ enum class ControllerProfile(val id: String, val displayName: String, val descri
     }
 }
 
+enum class TouchOverlayStyle(val id: String, val displayName: String, val description: String) {
+    DUALSENSE_GLASS("dualsense_glass", "DualSense Glass", "Controles translúcidos em arco com touchpad e analógicos duplos."),
+    PRO_MINIMAL("pro_minimal", "Pro Minimal", "Botões finos de contorno leve para máxima visão da tela."),
+    CLASSIC_ARCADE("classic_arcade", "Clássico", "Pads sólidos maiores e resposta de alto contraste.");
+
+    companion object {
+        fun fromId(id: String): TouchOverlayStyle = entries.firstOrNull { it.id == id } ?: DUALSENSE_GLASS
+    }
+}
+
 data class InputMappingConfig(
     val profile: ControllerProfile = ControllerProfile.DEFAULT,
     val bindings: Map<ConsoleButton, Int> = ConsoleButton.defaultMap(),
@@ -60,7 +71,10 @@ data class InputMappingConfig(
     val rightStickDeadzone: Float = 0.12f,
     val triggerThreshold: Float = 0.15f,
     val vibrationEnabled: Boolean = true,
-    val touchOverlayEnabled: Boolean = true
+    val touchOverlayEnabled: Boolean = true,
+    val touchStyle: TouchOverlayStyle = TouchOverlayStyle.DUALSENSE_GLASS,
+    val touchOpacity: Float = 0.82f,
+    val touchScale: Float = 1.0f
 )
 
 fun keyCodeToReadableName(keyCode: Int): String {

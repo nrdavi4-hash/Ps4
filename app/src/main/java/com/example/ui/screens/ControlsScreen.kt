@@ -56,6 +56,7 @@ import com.example.core.input.ButtonGroup
 import com.example.core.input.ConsoleButton
 import com.example.core.input.ControllerProfile
 import com.example.core.input.InputMappingConfig
+import com.example.core.input.TouchOverlayStyle
 import com.example.core.input.keyCodeToReadableName
 import com.example.ui.components.ConsoleCard
 import com.example.ui.components.SectionHeader
@@ -87,6 +88,8 @@ fun ControlsScreen(
     onUpdateDeadzones: (Float, Float, Float) -> Unit,
     onVibrationChange: (Boolean) -> Unit,
     onTouchOverlayChange: (Boolean) -> Unit,
+    onTouchStyleChange: (TouchOverlayStyle) -> Unit,
+    onTouchAppearanceChange: (Float, Float) -> Unit,
     onResetDefaults: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -316,6 +319,53 @@ fun ControlsScreen(
                         modifier = Modifier.testTag("switch_touch_overlay")
                     )
                 }
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = BorderSubtle, modifier = Modifier.padding(vertical = 6.dp))
+                Text(
+                    text = "Estilo do Touch na Tela (v2.7)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White
+                )
+                Text(
+                    text = config.touchStyle.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    TouchOverlayStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = config.touchStyle == style,
+                            onClick = { onTouchStyleChange(style) },
+                            label = { Text(style.displayName) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = CobaltPrimary,
+                                selectedLabelColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("touch_style_${style.id}")
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                DeadzoneSliderRow(
+                    label = "Opacidade do Touch",
+                    value = config.touchOpacity,
+                    valueRange = 0.30f..1.0f,
+                    onValueChange = { onTouchAppearanceChange(it, config.touchScale) }
+                )
+                DeadzoneSliderRow(
+                    label = "Escala dos Botões",
+                    value = config.touchScale,
+                    valueRange = 0.80f..1.25f,
+                    onValueChange = { onTouchAppearanceChange(config.touchOpacity, it) }
+                )
             }
         }
 
