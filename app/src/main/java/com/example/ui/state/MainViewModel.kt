@@ -34,9 +34,8 @@ import kotlinx.coroutines.launch
 
 enum class LibraryFilter(val label: String) {
     ALL("Todos"),
-    PS4("PS4 / CNT"),
-    PS3("PS3 / PKG"),
-    VALID("Válidos")
+    PS4_VALID("PS4 Válidos"),
+    WITH_COVER("Com Capa")
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -89,9 +88,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pkgs.filter { pkg ->
             val matchesFilter = when (filter) {
                 LibraryFilter.ALL -> true
-                LibraryFilter.PS4 -> pkg.format == PkgFormat.PS4_CNT
-                LibraryFilter.PS3 -> pkg.format == PkgFormat.PS3_PKG
-                LibraryFilter.VALID -> pkg.isValidHeader
+                LibraryFilter.PS4_VALID -> pkg.format == PkgFormat.PS4_CNT && pkg.isValidHeader
+                LibraryFilter.WITH_COVER -> !pkg.coverArtPath.isNullOrBlank()
             }
             val q = query.trim()
             val matchesQuery = q.isEmpty() ||

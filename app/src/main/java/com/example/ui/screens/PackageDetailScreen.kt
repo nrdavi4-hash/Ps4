@@ -95,7 +95,6 @@ fun PackageDetailScreen(
 
     val accent = when (pkg.format) {
         PkgFormat.PS4_CNT -> CobaltPrimary
-        PkgFormat.PS3_PKG -> CyanSecondary
         PkgFormat.UNKNOWN -> AmberWarning
     }
 
@@ -392,13 +391,13 @@ fun PackageDetailScreen(
         item(key = "bottom_note") {
             ConsoleCard {
                 Text(
-                    text = "Acoplamento nativo",
+                    text = "Fluxo C++ PS4 (NDK / CMake)",
                     style = MaterialTheme.typography.titleSmall,
                     color = CyanBright
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Quando libpkg_cpu_translator.so e libpkg_gpu_translator.so forem empacotadas via NDK/CMake em app/src/main/jniLibs/arm64-v8a/, o botão acima transferirá o descritor e a Surface Vulkan diretamente aos hooks em NativeBridgeBindings.kt.",
+                    text = "Os fontes C++ já estão em app/src/main/cpp/ (ps4_cpu_bridge.cpp e ps4_gpu_bridge.cpp). Compile libps4_cpu_translator.so e libps4_gpu_translator.so para arm64-v8a e o app conectará FD e SurfaceView automaticamente via NativeBridgeBindings.kt.",
                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

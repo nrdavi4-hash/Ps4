@@ -3,27 +3,22 @@ package com.example.core.bridge
 import com.example.core.pkg.PkgFormat
 
 /**
- * PONTO DE ACOPLAMENTO 1: Tradução de Instruções (CPU / JIT / Recompilador).
- *
- * Para acoplar uma biblioteca nativa real (ex.: recompilador dinâmico x86_64 -> ARM64
- * ou tradutor Cell PPU/SPU -> ARM64):
- * 1. Compile o núcleo C/C++ com Android NDK + CMake em `app/src/main/cpp/`.
- * 2. Gere a biblioteca `libpkg_cpu_translator.so` empacotada no APK (arm64-v8a).
- * 3. Implemente esta interface delegando para as funções JNI declaradas em [NativeBridgeBindings].
+ * GANCHO 1 (PS4 Only): Tradutor de Instruções Orbis x86_64 -> ARM64.
+ * Implementação C++ em `app/src/main/cpp/ps4_cpu_bridge.cpp` (`libps4_cpu_translator.so`).
  */
 interface InstructionTranslator {
     val moduleName: String
     val expectedLibraryName: String
     val hookState: HookState
 
-    fun initialize(targetFormat: PkgFormat, memoryBaseAddress: Long = 0x10000000L): Result<String>
-    fun prepareExecutableMapping(packageUri: String, entryOffsetHex: String): Result<String>
+    fun initialize(targetFormat: PkgFormat, memoryBaseAddress: Long = 0x10000000L, saveDataDir: String = ""): Result<String>
+    fun prepareExecutableMapping(packageUri: String, entryOffsetHex: String, pkgFd: Int = -1): Result<String>
     fun shutdown()
 }
 
 class DiagnosticInstructionTranslator : InstructionTranslator {
-    override val moduleName: String = "Tradutor de Instruções (CPU / JIT)"
-    override val expectedLibraryName: String = "libpkg_cpu_translator.so"
+    override val moduleName: String = "PS4 CPU Bridge (x86_64 → ARM64)"
+    override val expectedLibraryName: String = "libps4_cpu_translator.so"
     override val hookState: HookState
         get() = if (NativeBridgeBindings.isCpuLibraryLoaded) {
             HookState.NATIVE_LINKED
@@ -31,29 +26,19 @@ class DiagnosticInstructionTranslator : InstructionTranslator {
             HookState.DIAGNOSTIC_STUB
         }
 
-    override fun initialize(targetFormat: PkgFormat, memoryBaseAddress: Long): Result<String> {
-        if (NativeBridgeBindings.isCpuLibraryLoaded) {
-            return NativeBridgeBindings.cpuInitSafe(targetFormat.name, memoryBaseAddress)
-        }
-        val arch = targetFormat.architectureHint
-        return Result.success(
-            "Hook CPU validado em modo diagnóstico para $arch (base 0x${memoryBaseAddress.toString(16)}). " +
-                "Acople $expectedLibraryName em NativeBridgeBindings para executar código traduzido."
-        )
+    override fun initialize(targetFormat: PkgFormat, memoryBaseAddress: Long, saveDataDir: String): Result<String> {
+        return NativeBridgeBindings.cpuInitSafe(memoryBaseAddress, saveDataDir)
     }
 
-    override fun prepareExecutableMapping(packageUri: String, entryOffsetHex: String): Result<String> {
-        if (NativeBridgeBindings.isCpuLibraryLoaded) {
-            return NativeBridgeBindings.cpuMapPackageSafe(packageUri, entryOffsetHex)
+    override fun prepareExecutableMapping(packageUri: String, entryOffsetHex: String, pkgFd: Int): Result<String> {
+        return if (pkgFd >= 0) {
+            NativeBridgeBindings.cpuParsePkgFdSafe(pkgFd, entryOffsetHex)
+        } else {
+            Result.success("Sem descritor FD aberto; pronto para nativeCpuParsePkgFd(fd, $entryOffsetHex).")
         }
-        return Result.success(
-            "Tabela de entrada ($entryOffsetHex) pronta para o recompilador/syscall dispatcher."
-        )
     }
 
     override fun shutdown() {
-        if (NativeBridgeBindings.isCpuLibraryLoaded) {
-            NativeBridgeBindings.cpuShutdownSafe()
-        }
+        NativeBridgeBindings.cpuShutdownSafe()
     }
 }

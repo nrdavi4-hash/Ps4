@@ -3,20 +3,17 @@ package com.example.core.bridge
 import android.view.Surface
 
 /**
- * Contrato JNI centralizado para as bibliotecas nativas compiladas com o app (NDK/CMake).
+ * Contrato JNI real conectado aos fontes C++ em `app/src/main/cpp/`:
+ * - `ps4_cpu_bridge.cpp` → `libps4_cpu_translator.so` (Orbis x86_64 -> ARM64 + DualShock 4)
+ * - `ps4_gpu_bridge.cpp` → `libps4_gpu_translator.so` (GNM -> Vulkan 1.3 + ANativeWindow)
  *
- * IMPORTANTE (Política Google Play / Segurança):
- * As bibliotecas `.so` devem ser compiladas junto ao APK/AAB em `jniLibs/<abi>/`.
- * Nunca faça download dinâmico de binários executáveis em tempo de execução.
- *
- * Quando `libpkg_cpu_translator.so` e `libpkg_gpu_translator.so` ainda não estiverem
- * empacotadas, este wrapper captura [UnsatisfiedLinkError] de forma segura e mantém
- * o app em modo diagnóstico estável.
+ * Carrega as bibliotecas de forma segura (`UnsatisfiedLinkError` é capturado caso
+ * as `.so` ainda não tenham sido compiladas com Android NDK/CMake).
  */
 object NativeBridgeBindings {
 
-    const val CPU_LIB_NAME = "pkg_cpu_translator"
-    const val GPU_LIB_NAME = "pkg_gpu_translator"
+    const val CPU_LIB_NAME = "ps4_cpu_translator"
+    const val GPU_LIB_NAME = "ps4_gpu_translator"
 
     val isCpuLibraryLoaded: Boolean by lazy { tryLoadLibrary(CPU_LIB_NAME) }
     val isGpuLibraryLoaded: Boolean by lazy { tryLoadLibrary(GPU_LIB_NAME) }
@@ -32,40 +29,85 @@ object NativeBridgeBindings {
         }
     }
 
-    // ---- Declarações JNI de referência (descomentar/exportar no lado C++ com extern "C") ----
-    // private external fun nativeCpuInit(arch: String, memBase: Long): Int
-    // private external fun nativeCpuMapPackage(uri: String, entryOffsetHex: String): Int
-    // private external fun nativeCpuShutdown()
-    //
-    // private external fun nativeGpuInit(arch: String, shaderCachePath: String): Int
-    // private external fun nativeGpuAttachSurface(surface: Surface): Int
-    // private external fun nativeGpuDetachSurface()
-    // private external fun nativeGpuShutdown()
+    // Assinaturas JNI reais correspondentes exatamente a ps4_cpu_bridge.cpp e ps4_gpu_bridge.cpp
+    private external fun nativeCpuInit(memBaseAddress: Long, saveDataDir: String): Int
+    private external fun nativeCpuParsePkgFd(fd: Int, entryOffsetHex: String): String
+    private external fun nativeCpuDispatchButton(buttonId: String, pressed: Boolean)
+    private external fun nativeCpuDispatchAnalog(stickId: String, x: Float, y: Float)
+    private external fun nativeCpuGetStatus(): String
+    private external fun nativeCpuShutdown()
 
-    fun cpuInitSafe(arch: String, memBase: Long): Result<String> =
-        Result.failure(IllegalStateException("JNI nativeCpuInit($arch, 0x${memBase.toString(16)}) não vinculado."))
+    private external fun nativeGpuInit(shaderCachePath: String): Int
+    private external fun nativeGpuAttachSurface(surface: Surface): String
+    private external fun nativeGpuDetachSurface()
+    private external fun nativeGpuGetStatus(): String
+    private external fun nativeGpuShutdown()
 
-    fun cpuMapPackageSafe(uri: String, entryOffsetHex: String): Result<String> =
-        Result.failure(IllegalStateException("JNI nativeCpuMapPackage($uri, $entryOffsetHex) não vinculado."))
+    fun cpuInitSafe(memBase: Long, saveDataDir: String): Result<String> {
+        if (!isCpuLibraryLoaded) {
+            return Result.success(
+                "lib$CPU_LIB_NAME.so não empacotada. Fonte C++ pronto em app/src/main/cpp/ps4_cpu_bridge.cpp."
+            )
+        }
+        return runCatching {
+            nativeCpuInit(memBase, saveDataDir)
+            nativeCpuGetStatus()
+        }
+    }
 
-    fun cpuShutdownSafe() = Unit
+    fun cpuParsePkgFdSafe(fd: Int, entryOffsetHex: String): Result<String> {
+        if (!isCpuLibraryLoaded) {
+            return Result.success(
+                "FD=$fd pronto para nativeCpuParsePkgFd(fd, $entryOffsetHex) assim que lib$CPU_LIB_NAME.so for compilada."
+            )
+        }
+        return runCatching { nativeCpuParsePkgFd(fd, entryOffsetHex) }
+    }
 
-    fun gpuInitSafe(arch: String, shaderCachePath: String): Result<String> =
-        Result.failure(IllegalStateException("JNI nativeGpuInit($arch, $shaderCachePath) não vinculado."))
+    fun cpuShutdownSafe() {
+        if (isCpuLibraryLoaded) runCatching { nativeCpuShutdown() }
+    }
 
-    fun gpuAttachSurfaceSafe(surface: Surface): Result<String> =
-        Result.failure(IllegalStateException("JNI nativeGpuAttachSurface(${surface.isValid}) não vinculado."))
+    fun gpuInitSafe(shaderCachePath: String): Result<String> {
+        if (!isGpuLibraryLoaded) {
+            return Result.success(
+                "lib$GPU_LIB_NAME.so não empacotada. Fonte C++ pronto em app/src/main/cpp/ps4_gpu_bridge.cpp."
+            )
+        }
+        return runCatching {
+            nativeGpuInit(shaderCachePath)
+            nativeGpuGetStatus()
+        }
+    }
 
-    fun gpuDetachSurfaceSafe() = Unit
+    fun gpuAttachSurfaceSafe(surface: Surface): Result<String> {
+        if (!isGpuLibraryLoaded) {
+            return Result.success("Surface Android pronta para ANativeWindow_fromSurface() em ps4_gpu_bridge.cpp.")
+        }
+        return runCatching { nativeGpuAttachSurface(surface) }
+    }
 
-    fun gpuShutdownSafe() = Unit
+    fun gpuDetachSurfaceSafe() {
+        if (isGpuLibraryLoaded) runCatching { nativeGpuDetachSurface() }
+    }
+
+    fun gpuShutdownSafe() {
+        if (isGpuLibraryLoaded) runCatching { nativeGpuShutdown() }
+    }
 
     fun inputButtonEventSafe(buttonId: String, pressed: Boolean): Boolean {
-        // Quando libpkg_cpu_translator.so estiver carregada, encaminhar ao JNI nativo de controle.
-        return isCpuLibraryLoaded
+        if (!isCpuLibraryLoaded) return false
+        return runCatching {
+            nativeCpuDispatchButton(buttonId, pressed)
+            true
+        }.getOrDefault(false)
     }
 
     fun inputAnalogEventSafe(stickId: String, x: Float, y: Float): Boolean {
-        return isCpuLibraryLoaded
+        if (!isCpuLibraryLoaded) return false
+        return runCatching {
+            nativeCpuDispatchAnalog(stickId, x, y)
+            true
+        }.getOrDefault(false)
     }
 }

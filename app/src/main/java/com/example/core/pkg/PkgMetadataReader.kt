@@ -130,10 +130,6 @@ class PkgMetadataReader(
                 uri, fileName, folderPath, fileSize, lastModified,
                 header, magicHex, hexDump, sfoEntries, sfoMap
             )
-            PkgFormat.PS3_PKG -> parsePs3Pkg(
-                uri, fileName, folderPath, fileSize, lastModified,
-                header, magicHex, hexDump, sfoEntries, sfoMap
-            )
             PkgFormat.UNKNOWN -> {
                 val baseTitle = fileName.substringBeforeLast('.')
                 val guessedId = TITLE_ID_REGEX.find(fileName.uppercase())?.value ?: "DESCONHECIDO"
@@ -162,9 +158,9 @@ class PkgMetadataReader(
                     headerHexDump = hexDump,
                     sfoEntries = sfoEntries,
                     parseNotes = if (sfoEntries.isNotEmpty()) {
-                        "Assinatura mágica não é CNT/PKG padrão, mas uma tabela PARAM.SFO foi extraída."
+                        "Arquivo não é PS4 CNT (7F 43 4E 54), mas uma tabela PARAM.SFO foi lida."
                     } else {
-                        "Assinatura mágica ($magicHex) não corresponde a PS4/CNT (7F 43 4E 54) nem PS3/PKG (7F 50 4B 47)."
+                        "Não suportado: assinatura ($magicHex) não é PS4 CNT (7F 43 4E 54). Este modo aceita apenas jogos PS4."
                     }
                 )
             }
@@ -250,81 +246,14 @@ class PkgMetadataReader(
         )
     }
 
-    private fun parsePs3Pkg(
-        uri: Uri,
-        fileName: String,
-        folderPath: String,
-        fileSize: Long,
-        lastModified: Long,
-        header: ByteArray,
-        magicHex: String,
-        hexDump: String,
-        sfoEntries: List<SfoEntry>,
-        sfoMap: Map<String, String>
-    ): PkgMetadata {
-        val bb = ByteBuffer.wrap(header).order(ByteOrder.BIG_ENDIAN)
-        val revision = readUInt16(bb, 0x04)
-        val pkgType = readUInt16(bb, 0x06)
-        val metadataOffset = readUInt32(bb, 0x08)
-        val itemCount = readUInt32(bb, 0x14).toInt().coerceAtLeast(0)
-        val totalSize = readUInt64(bb, 0x18)
-        val dataOffset = readUInt64(bb, 0x20)
-        val dataSize = readUInt64(bb, 0x28)
-        val contentIdRaw = readAsciiRange(header, 0x30, 48)
-        val contentId = CONTENT_ID_REGEX.find(contentIdRaw)?.value
-            ?: contentIdRaw.ifBlank { sfoMap["CONTENT_ID"] ?: "—" }
-
-        val effectiveSize = if (fileSize > 0L) fileSize else totalSize
-        val titleId = sfoMap["TITLE_ID"]
-            ?: TITLE_ID_REGEX.find(contentId)?.value
-            ?: TITLE_ID_REGEX.find(fileName.uppercase())?.value
-            ?: "NPUB00000"
-        val displayTitle = sfoMap["TITLE"] ?: cleanTitleFromFilename(fileName)
-        val appVersion = sfoMap["APP_VER"] ?: sfoMap["VERSION"] ?: "—"
-        val category = sfoMap["CATEGORY"] ?: "PS3 PKG"
-
-        val note = if (sfoEntries.isNotEmpty()) {
-            "Cabeçalho PS3 PKG válido e ${sfoEntries.size} chave(s) PARAM.SFO extraídas."
-        } else {
-            "Cabeçalho PS3 PKG válido. Conteúdo criptografado requer biblioteca nativa de decriptografia/extração."
-        }
-
-        return PkgMetadata(
-            uriString = uri.toString(),
-            fileName = fileName,
-            folderPath = folderPath,
-            fileSizeBytes = effectiveSize,
-            lastModifiedMillis = lastModified,
-            format = PkgFormat.PS3_PKG,
-            isValidHeader = true,
-            magicBytesHex = magicHex,
-            contentId = contentId,
-            titleId = titleId,
-            displayTitle = displayTitle,
-            appVersion = appVersion,
-            category = category,
-            pkgTypeHex = String.format("0x%04X", pkgType),
-            revision = revision,
-            entryCount = itemCount,
-            entryTableOffsetHex = String.format("0x%08X", metadataOffset),
-            dataOffsetHex = String.format("0x%X", dataOffset),
-            dataSizeBytes = dataSize.coerceAtLeast(0L),
-            drmTypeHex = "0x00000000",
-            contentFlagsHex = "—",
-            headerHexDump = hexDump,
-            sfoEntries = sfoEntries,
-            parseNotes = note
-        )
-    }
-
     private fun detectFormat(magic: ByteArray): PkgFormat {
         if (magic.size < 4) return PkgFormat.UNKNOWN
-        return when {
-            magic[0] == 0x7F.toByte() && magic[1] == 0x43.toByte() &&
-                magic[2] == 0x4E.toByte() && magic[3] == 0x54.toByte() -> PkgFormat.PS4_CNT
-            magic[0] == 0x7F.toByte() && magic[1] == 0x50.toByte() &&
-                magic[2] == 0x4B.toByte() && magic[3] == 0x47.toByte() -> PkgFormat.PS3_PKG
-            else -> PkgFormat.UNKNOWN
+        return if (magic[0] == 0x7F.toByte() && magic[1] == 0x43.toByte() &&
+            magic[2] == 0x4E.toByte() && magic[3] == 0x54.toByte()
+        ) {
+            PkgFormat.PS4_CNT
+        } else {
+            PkgFormat.UNKNOWN
         }
     }
 

@@ -4,17 +4,12 @@ enum class PkgFormat(val label: String, val magicHex: String, val architectureHi
     PS4_CNT(
         label = "PS4 / CNT",
         magicHex = "7F 43 4E 54",
-        architectureHint = "x86_64 (Orbis / AMD64)"
-    ),
-    PS3_PKG(
-        label = "PS3 / PKG",
-        magicHex = "7F 50 4B 47",
-        architectureHint = "Cell BE (PPU/SPU)"
+        architectureHint = "Orbis x86_64 → ARM64 • GNM → Vulkan 1.3"
     ),
     UNKNOWN(
-        label = "Desconhecido",
+        label = "Não PS4",
         magicHex = "—",
-        architectureHint = "Binário não identificado"
+        architectureHint = "Somente pacotes PS4 CNT (7F 43 4E 54) são suportados"
     )
 }
 

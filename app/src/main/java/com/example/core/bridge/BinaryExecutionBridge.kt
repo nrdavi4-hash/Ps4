@@ -61,26 +61,26 @@ class BinaryExecutionBridge(
             BridgeModuleStatus(
                 name = instructionTranslator.moduleName,
                 libraryTarget = instructionTranslator.expectedLibraryName,
-                roleDescription = "Traduz instruções da arquitetura original (x86_64/Cell) para ARM64 e intercepta syscalls.",
-                integrationPoint = "core/bridge/InstructionTranslator.kt → NativeBridgeBindings.cpuInitSafe()",
+                roleDescription = "Valida PS4 CNT (7F 43 4E 54) via POSIX FD, mantém estado DualShock 4 e expõe hooks para recompilador x86_64 → ARM64.",
+                integrationPoint = "app/src/main/cpp/ps4_cpu_bridge.cpp → nativeCpuParsePkgFd()",
                 state = instructionTranslator.hookState
             ),
             BridgeModuleStatus(
                 name = graphicsTranslator.moduleName,
                 libraryTarget = graphicsTranslator.expectedLibraryName,
-                roleDescription = "Traduz command buffers GNM/RSX e shaders para Vulkan 1.3 com cache SPIR-V.",
-                integrationPoint = "core/bridge/GraphicsTranslator.kt → NativeBridgeBindings.gpuAttachSurfaceSafe()",
+                roleDescription = "Converte Surface Android em ANativeWindow*, gerencia cache SPIR-V e prepara o pipeline GNM → Vulkan 1.3.",
+                integrationPoint = "app/src/main/cpp/ps4_gpu_bridge.cpp → nativeGpuAttachSurface()",
                 state = graphicsTranslator.hookState
             ),
             BridgeModuleStatus(
-                name = "Ponte de Controles (Input)",
-                libraryTarget = "DataStore + KeyEvent",
-                roleDescription = "Ativo com perfil '${inputConfig.profile.displayName}' (${inputConfig.bindings.size} botões mapeados).",
-                integrationPoint = "core/input/InputMappingRepository.kt",
+                name = "DualShock 4 Input Bridge",
+                libraryTarget = "DataStore + JNI Atomics",
+                roleDescription = "Perfil '${inputConfig.profile.displayName}' (${inputConfig.bindings.size} botões) sincronizado com gPadState em C++.",
+                integrationPoint = "app/src/main/cpp/ps4_common.h (DualShock4State)",
                 state = HookState.NATIVE_LINKED
             ),
             BridgeModuleStatus(
-                name = "Ponte VFS & Save Data",
+                name = "PS4 VFS & Save Data",
                 libraryTarget = "SAF + FileSystem",
                 roleDescription = "Diretório raiz ativo: $saveRootPath",
                 integrationPoint = "core/savedata/SaveDataManager.kt",
@@ -160,20 +160,36 @@ class BinaryExecutionBridge(
             BridgeLogLevel.SUCCESS
         )
 
-        // 4. Inicializa gancho de tradução de instruções (CPU)
-        val cpuInit = instructionTranslator.initialize(pkg.format)
+        // 4. Inicializa gancho C++ PS4 (CPU / Orbis x86_64 -> ARM64)
+        val cpuInit = instructionTranslator.initialize(
+            targetFormat = pkg.format,
+            saveDataDir = slot.absolutePath
+        )
         cpuInit.onSuccess { msg ->
             appendLog(
-                "CPU",
+                "PS4-CPU",
                 msg,
                 if (instructionTranslator.hookState == HookState.NATIVE_LINKED) BridgeLogLevel.SUCCESS else BridgeLogLevel.WARNING
             )
         }.onFailure { err ->
-            appendLog("CPU", err.localizedMessage ?: "Erro ao iniciar tradutor CPU.", BridgeLogLevel.ERROR)
+            appendLog("PS4-CPU", err.localizedMessage ?: "Erro ao iniciar tradutor CPU.", BridgeLogLevel.ERROR)
         }
 
-        val cpuMap = instructionTranslator.prepareExecutableMapping(pkg.uriString, pkg.entryTableOffsetHex)
-        cpuMap.onSuccess { msg -> appendLog("CPU", msg, BridgeLogLevel.INFO) }
+        // Abre descritor real do .pkg para o lado C++ ler via pread(fd, ...)
+        val fdResult = runCatching {
+            val uri = Uri.parse(pkg.uriString)
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                instructionTranslator.prepareExecutableMapping(pkg.uriString, pkg.entryTableOffsetHex, pfd.fd)
+            } ?: instructionTranslator.prepareExecutableMapping(pkg.uriString, pkg.entryTableOffsetHex, -1)
+        }.getOrElse { err ->
+            Result.failure(err)
+        }
+
+        fdResult.onSuccess { msg ->
+            appendLog("PS4-FD", msg, BridgeLogLevel.INFO)
+        }.onFailure { err ->
+            appendLog("PS4-FD", err.localizedMessage ?: "Falha ao abrir FD do pacote .pkg", BridgeLogLevel.ERROR)
+        }
 
         // 5. Inicializa gancho de tradução gráfica (GPU / Shaders)
         val shaderCacheDir = File(context.cacheDir, "shader_cache/${saveDataManager.sanitizeTitleId(pkg.titleId)}").apply {

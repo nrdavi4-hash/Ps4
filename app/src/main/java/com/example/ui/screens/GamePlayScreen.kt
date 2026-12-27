@@ -323,7 +323,7 @@ fun GamePlayScreen(
                 )
 
                 Text(
-                    text = "SurfaceView anexada e controles ativos. Para renderizar o jogo real, empacote libpkg_cpu_translator.so e libpkg_gpu_translator.so em jniLibs/arm64-v8a/.",
+                    text = "SurfaceView anexada e DualShock 4 ativo. Compile app/src/main/cpp/ (libps4_cpu_translator.so e libps4_gpu_translator.so) para arm64-v8a para executar o pipeline PS4 real.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
