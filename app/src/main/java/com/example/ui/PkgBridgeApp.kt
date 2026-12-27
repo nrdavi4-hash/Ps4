@@ -47,6 +47,7 @@ import com.example.ui.screens.ControlsScreen
 import com.example.ui.screens.GamePlayScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.PackageDetailScreen
+import com.example.ui.screens.PlayMenuScreen
 import com.example.ui.screens.SaveDataScreen
 import com.example.ui.state.MainViewModel
 import com.example.ui.theme.CobaltContainer
@@ -60,6 +61,7 @@ object AppRoutes {
     const val SAVEDATA = "savedata"
     const val BRIDGE = "bridge"
     const val DETAIL = "package_detail"
+    const val PLAY_MENU = "play_menu"
     const val PLAY = "game_play"
 }
 
@@ -83,7 +85,9 @@ fun PkgBridgeApp(viewModel: MainViewModel) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: AppRoutes.LIBRARY
-    val showNavigationChrome = currentRoute != AppRoutes.DETAIL && currentRoute != AppRoutes.PLAY
+    val showNavigationChrome = currentRoute != AppRoutes.DETAIL &&
+        currentRoute != AppRoutes.PLAY_MENU &&
+        currentRoute != AppRoutes.PLAY
 
     val allPackages by viewModel.allPackages.collectAsStateWithLifecycle()
     val filteredPackages by viewModel.filteredPackages.collectAsStateWithLifecycle()
@@ -121,7 +125,7 @@ fun PkgBridgeApp(viewModel: MainViewModel) {
 
         Scaffold(
             containerColor = ObsidianBackground,
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = if (currentRoute == AppRoutes.PLAY) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
                 if (showNavigationChrome && !useRail) {
@@ -223,8 +227,8 @@ fun PkgBridgeApp(viewModel: MainViewModel) {
                                 navController.navigate(AppRoutes.DETAIL)
                             },
                             onPlayPackage = { pkg ->
-                                viewModel.startGameSession(pkg)
-                                navController.navigate(AppRoutes.PLAY)
+                                viewModel.selectPackage(pkg.uriString)
+                                navController.navigate(AppRoutes.PLAY_MENU)
                             },
                             onClearLibrary = viewModel::clearLibrary
                         )
@@ -240,13 +244,47 @@ fun PkgBridgeApp(viewModel: MainViewModel) {
                                 isLaunching = isLaunching,
                                 onBack = { navController.popBackStack() },
                                 onPlayGame = {
-                                    viewModel.startGameSession(it)
-                                    navController.navigate(AppRoutes.PLAY)
+                                    viewModel.selectPackage(it.uriString)
+                                    navController.navigate(AppRoutes.PLAY_MENU)
                                 },
                                 onLaunchBridge = viewModel::prepareAndLaunchBridge,
                                 onUpdateCoverArt = viewModel::updateCoverArt,
                                 onCreateSaveSlot = viewModel::createSaveSlot,
                                 onDeleteFromLibrary = viewModel::removePackage,
+                                onOpenBridgeLogs = {
+                                    navController.navigate(AppRoutes.BRIDGE) {
+                                        popUpTo(AppRoutes.LIBRARY) { saveState = true }
+                                        launchSingleTop = true
+                                    }
+                                }
+                            )
+                        }
+                    }
+
+                    composable(AppRoutes.PLAY_MENU) {
+                        val pkg = selectedPackage
+                        if (pkg == null) {
+                            LaunchedEffect(Unit) { navController.popBackStack() }
+                        } else {
+                            PlayMenuScreen(
+                                pkg = pkg,
+                                inputConfig = inputConfig,
+                                hasSaveSlot = saveDataInfo.slots.any {
+                                    it.titleId.equals(pkg.titleId, ignoreCase = true)
+                                },
+                                onBack = { navController.popBackStack() },
+                                onStartGame = {
+                                    viewModel.startGameSession(pkg)
+                                    navController.navigate(AppRoutes.PLAY)
+                                },
+                                onToggleTouchOverlay = viewModel::setTouchOverlayEnabled,
+                                onToggleVibration = viewModel::setVibrationEnabled,
+                                onOpenControls = {
+                                    navController.navigate(AppRoutes.CONTROLS) {
+                                        popUpTo(AppRoutes.LIBRARY) { saveState = true }
+                                        launchSingleTop = true
+                                    }
+                                },
                                 onOpenBridgeLogs = {
                                     navController.navigate(AppRoutes.BRIDGE) {
                                         popUpTo(AppRoutes.LIBRARY) { saveState = true }
